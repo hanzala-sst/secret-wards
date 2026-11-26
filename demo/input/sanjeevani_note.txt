@@ -1,0 +1,6 @@
+Patient Name: Asha Devi
+UHID: SNJ-101
+Date of Admission: 2026-03-01
+Date of Discharge: 2026-03-10
+Consultant: Dr. Vikram Sen
+Diagnosis: Type 2 Diabetes Mellitus, HbA1c 6.8%

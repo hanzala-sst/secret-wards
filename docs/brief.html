@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code Comets — Secret Wards Project Brief</title>
+<style>
+  @page { size: A4; margin: 10mm 12mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; line-height: 1.28; color: #1a1d21; margin: 0; }
+  h1 { font-size: 14.5pt; margin: 0 0 2pt 0; color: #0b3d5c; }
+  .meta { font-size: 10pt; color: #333; margin-bottom: 6pt; border-bottom: 1.5px solid #0b3d5c; padding-bottom: 3pt; }
+  .meta a { color: #0b3d5c; text-decoration: underline; }
+  h2 { font-size: 11pt; margin: 6pt 0 2pt 0; color: #0b3d5c; border-bottom: 0.5px solid #ccd6dd; padding-bottom: 1pt; }
+  p, ul { margin: 2pt 0 4pt 0; font-size: 10pt; }
+  ul { padding-left: 14pt; }
+  li { margin-bottom: 1.5pt; font-size: 10pt; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 10pt; }
+  .arch { display: flex; align-items: center; justify-content: space-between; gap: 3pt; background: #f4f7fa; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4pt 6pt; margin: 3pt 0 5pt 0; font-size: 10pt; text-align: center; }
+  .box { background: #fff; border: 1px solid #94a3b8; border-radius: 3px; padding: 2.5pt 4pt; flex: 1; font-size: 10pt; }
+  .box strong { display: block; font-size: 10pt; }
+  .box span { display: block; font-size: 10pt; font-weight: 400; color: #334155; }
+  .arrow { color: #0b3d5c; font-weight: bold; font-size: 10pt; }
+  table { width: 100%; border-collapse: collapse; font-size: 10pt; margin: 3pt 0 5pt 0; }
+  th, td { border: 1px solid #cbd5e1; padding: 2.5pt 5pt; text-align: left; font-size: 10pt; }
+  th { background: #eef3f8; color: #0b3d5c; }
+  .page-break { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>Code Comets: Conservative Two-Pass Clinical De-Identification</h1>
+<div class="meta">
+  <strong>Track 3 · Secret Wards</strong> &nbsp;|&nbsp;
+  <strong>Team:</strong> Code Comets (Mohammed Shaikh, Hanzala)<br>
+  <strong>Repo:</strong> <a href="https://github.com/hanzala-sst/secret-wards">https://github.com/hanzala-sst/secret-wards</a>
+</div>
+
+<h2>1. In One Paragraph</h2>
+<p>
+  Our offline Python CLI de-identifies heterogeneous hospital exports (CSV, TSV, JSON, FHIR R4 Bundles, and clinical notes) without external dependencies or network access. Unlike single-pass regex scrubbers that destroy identity clues before linking, our pipeline extracts structured and contextual clues in Pass 1, resolves patient clusters conservatively in Pass 2, and applies keyed pseudonyms, date shifts, and redaction in Pass 3.
+</p>
+
+<h2>2. Architecture</h2>
+<div class="arch">
+  <div class="box"><strong>1. Parse</strong><span>UTF-8/16, Quarantine</span></div>
+  <div class="arrow">→</div>
+  <div class="box"><strong>2. Extract</strong><span>Pre-redaction clues</span></div>
+  <div class="arrow">→</div>
+  <div class="box"><strong>3. Resolve</strong><span>Indexed + conflicts</span></div>
+  <div class="arrow">→</div>
+  <div class="box"><strong>4. Policy</strong><span>PSN, shift, band</span></div>
+  <div class="arrow">→</div>
+  <div class="box"><strong>5. Export</strong><span>sanitized, report</span></div>
+</div>
+
+<h2>3. How Each Part Works</h2>
+<ul>
+  <li><strong>Ingestion &amp; Quarantine:</strong> Walks inputs in sorted order, hashes bytes (<code>input_sha256</code>), decodes UTF-8/UTF-8-BOM/UTF-16/cp1252 (stripping leading <code>\ufeff</code>), and quarantines unsupported formats, empty files, undecodable bytes, null bytes, deep JSON, and invalid FHIR Bundles without raw passthrough.</li>
+  <li><strong>Detection (English, Hindi, Hinglish):</strong> Combines token-aware CSV/JSON header classification with span-based text detection (<code>find_text_pii</code>) for patient names, relatives (<code>S/O</code>, <code>D/O</code>, <code>W/O</code>, <code>Pita Ka Naam</code>, Devanagari), MRN/UHID, masked Aadhaar, and insurance IDs. Preserves clinician names (<code>Dr.</code>, <code>ref_doctor</code>, <code>Practitioner</code>) and clinical shorthand (<code>C/O</code>, <code>H/O</code>, doses, vitals).</li>
+  <li><strong>Linkage &amp; HMAC Pseudonyms:</strong> Indexes <code>aadhaar</code>, <code>abha</code>, hospital-scoped <code>(issuer, mrn)</code>, <code>phone</code>, and <code>email</code> (capping phone/email buckets at 20). Enforces pairwise and group-level conflict checks (DOB, sex, national IDs, same-issuer MRNs, same-script disjoint names). Linked groups receive collision-free keyed HMAC-SHA256 <code>PSN-XXXXXX</code> IDs in <code>records.jsonl</code> and the exported record.</li>
+  <li><strong>Privacy Layer &amp; FHIR:</strong> Shifts clinical dates per patient with keyed HMAC offsets (preserving stay intervals), applies 5-year <code>age_band()</code>, redacts DOB/PIN/fine-grained addresses while keeping district, and remaps FHIR <code>urn:uuid:</code> / <code>Resource/id</code> references deterministically with pre/post validation.</li>
+  <li><strong>Security Design:</strong> Fully offline stdlib-only runtime; read-only input handling; <code>RAKSHA_SECRET</code> read from env and never logged or exported; PII-bearing filenames, CSV headers, JSON keys, metadata, and bounded Base64 text attachments sanitized deterministically.</li>
+</ul>
+
+<div class="page-break"></div>
+
+<h2>4. What Distinguishes Our Approach (USP)</h2>
+<ul>
+  <li><strong>Zero wrong merges observed on the practice dataset.</strong> Group-wide conflict checks prevent transitive "weak bridges" from merging distinct patients, and missing/unknown hospital issuers never count as shared MRN scope.</li>
+  <li><strong>Clinical Meaning-Trap Guards:</strong> Separates patient clues from clinician roles and medical abbreviations (<code>C/O fever</code>, <code>H/O diabetes</code>, <code>Practitioner.name</code>), preserving 4,855/4,855 clinical values on the practice dataset.</li>
+  <li><strong>Non-Content Channel Coverage:</strong> Deterministically renames PII filenames, disambiguates colliding JSON keys/CSV headers, and sanitizes bounded text/JSON Base64 attachments without breaking output contracts.</li>
+</ul>
+
+<h2>5. Privacy–Utility Trade-Off (Measured Practice &amp; Synthetic Results)</h2>
+<table>
+  <tr><th>Measure</th><th>Observed Result</th><th>Scope / Notes</th></tr>
+  <tr><td>Output contract (<code>validate_output.py</code>)</td><td><code>CONTRACT OK</code> (195 sanitized, 5 quarantined)</td><td>Practice <code>dev/input</code> (200 files, 823 records)</td></tr>
+  <tr><td>Identifier mentions still visible</td><td>688 / 3,230 (21.3%) · Latin 17.3% · Deva 43.4%</td><td>Practice <code>check_dev.py</code>; Hinglish 100.0%</td></tr>
+  <tr><td>Canaries &amp; raw copies</td><td>4 / 4 canaries still visible · 0 raw copies</td><td>Practice <code>check_dev.py --show 0</code></td></tr>
+  <tr><td>Clinical values preserved</td><td>4,855 / 4,855 (100.0%)</td><td>Practice <code>check_dev.py</code>; 0 suppressed rows</td></tr>
+  <tr><td>Patient linking (practice)</td><td>Precision 1.00, Recall 0.17, F0.5 0.51</td><td>Zero observed wrong merges on practice data</td></tr>
+  <tr><td>Runtime / Peak RSS</td><td>1.39s (Windows) · Peak RSS unavailable (Win)</td><td>3.8s total for 3 runs in WSL <code>check_submission</code></td></tr>
+  <tr><td>Synthetic acceptance &amp; stress suite</td><td>24 / 24 unit tests passing (0.70s)</td><td>Includes fresh <code>policy_no</code>/500-row stress</td></tr>
+</table>
+<p>
+  <strong>Trade-off:</strong> We prioritize zero wrong merges and 100% clinical value retention over aggressive guessing on unlabeled prose or uncorroborated single-clue records.
+</p>
+
+<h2>6. Known Limitations</h2>
+<ul>
+  <li><strong>Unlabeled Prose &amp; Canaries:</strong> 688/3,230 leaks and 4/4 canaries remain on the practice dataset in unlabeled free text, Hinglish prose, Base64 text without labels (90%), JSON keys (50%), metadata (42.5%), and remaining filenames (20.8%).</li>
+  <li><strong>Linkage Recall &amp; Parent-Owned JSON:</strong> Practice recall is 0.17 because bare-name/uncorroborated fragments abstain, and parent-owned lab list items (<code>/results/i</code>) keep <code>patient: null</code> to preserve JSON schema and consistency.</li>
+  <li><strong>FHIR Validation Scope:</strong> Internal Bundle structure and <code>urn:uuid:</code> / <code>Resource/id</code> / <code>#contained</code> references are validated, not full external FHIR R4 schema conformance. A passing contract check does not establish clinical deployment readiness.</li>
+</ul>
+
+</body>
+</html>
